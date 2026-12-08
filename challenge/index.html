@@ -335,6 +335,7 @@ const GABRIEL_HALF_TARGET=500000;
 const GABRIEL_ANIMATION_MS=6200;
 let gabrielTimer=0,gabrielActive=false,gabrielShownAt=0;
 function stopGabriel(){
+ resetCelebrationDoubleTap();
  if(gabrielTimer){clearTimeout(gabrielTimer);gabrielTimer=0}
  gabrielActive=false;
  $('gabrielEvent').hidden=true;
@@ -366,7 +367,7 @@ function showGabriel(){
  if($('contestPanel').hidden)return;
  const event=$('gabrielEvent');
  event.hidden=false;gabrielActive=true;gabrielShownAt=performance.now();
- // Non-skippable milestone: a tap during the celebration never dismisses it.
+ // One tap does not dismiss the celebration; two taps within the control window skip it.
  for(const child of event.children){
   child.style.animation='none';
   void child.offsetWidth;
@@ -520,12 +521,17 @@ function millionFrame(now){
   millionRAF=requestAnimationFrame(millionFrame);
  }else{
   millionRunning=false;millionRAF=0;
-  // Paint a stable, screenshot-ready final results frame with clear text.
-  millionBackdrop(ctx,w,h,true);millionDrawStats(ctx,99999);
-  $('millionButtons').hidden=false;
+  millionShowFinalResults();
  }
 }
+function millionShowFinalResults(){
+ millionParticles=[];millionTiles=[];
+ millionBackdrop(millionCtx,millionSizeW,millionSizeH,true);
+ millionDrawStats(millionCtx,99999);
+ $('millionButtons').hidden=false;
+}
 function millionStopAnimation(){
+ resetCelebrationDoubleTap();
  if(millionRAF)cancelAnimationFrame(millionRAF);
  millionRAF=0;millionRunning=false;
 }
@@ -874,6 +880,30 @@ $('contestNext').addEventListener('click',()=>{
 // Both side buttons require two consecutive taps on that same button.
 // Any other tap cancels the pending action; neither action shows a confirmation.
 const ACTION_DOUBLE_TAP_WINDOW=1200;
+// Shared 1,200ms double-tap window for both celebratory animations.
+let celebrationTapAt=0,celebrationTapKind='',celebrationTapTimer=0;
+function resetCelebrationDoubleTap(){
+ celebrationTapAt=0;celebrationTapKind='';
+ if(celebrationTapTimer){clearTimeout(celebrationTapTimer);celebrationTapTimer=0;}
+}
+function handleCelebrationTap(kind){
+ if(kind==='gabriel'&&!gabrielActive)return;
+ if(kind==='million'&&!millionRunning)return;
+ const now=Date.now();
+ if(celebrationTapKind===kind&&now-celebrationTapAt<=ACTION_DOUBLE_TAP_WINDOW){
+  resetCelebrationDoubleTap();
+  if(kind==='gabriel')stopGabriel();
+  else{millionStopAnimation();millionShowFinalResults();}
+  return;
+ }
+ resetCelebrationDoubleTap();celebrationTapKind=kind;celebrationTapAt=now;
+ celebrationTapTimer=setTimeout(resetCelebrationDoubleTap,ACTION_DOUBLE_TAP_WINDOW);
+}
+$('gabrielEvent').addEventListener('click',()=>handleCelebrationTap('gabriel'));
+$('millionScreen').addEventListener('click',event=>{
+ if(event.target.closest('button'))return; // Never interfere with the final result buttons.
+ handleCelebrationTap('million');
+});
 let pendingActionButton=null,pendingActionAt=0,pendingActionTimer=0;
 function cancelPendingActionTap(){
  pendingActionButton=null;pendingActionAt=0;
@@ -897,7 +927,7 @@ function cancelActionIfOtherTarget(event){
 document.addEventListener('pointerdown',cancelActionIfOtherTarget,true);
 document.addEventListener('touchstart',cancelActionIfOtherTarget,{capture:true,passive:true});
 document.addEventListener('click',cancelActionIfOtherTarget,true);
-window.addEventListener('blur',cancelPendingActionTap);
+window.addEventListener('blur',()=>{cancelPendingActionTap();resetCelebrationDoubleTap()});
 $('reroll').addEventListener('click',()=>{if(!rerolling)doubleTapAction($('reroll'),requestReroll)});
 $('giveup').addEventListener('click',()=>doubleTapAction($('giveup'),requestGiveUp));
 $('sound').addEventListener('click',()=>{audioOn=!audioOn;$('sound').textContent=`音：${audioOn?'ON':'OFF'}`;$('sound').setAttribute('aria-pressed',String(audioOn))});
